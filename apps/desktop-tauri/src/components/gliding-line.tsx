@@ -61,6 +61,8 @@ export function GlidingLine({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [overflowPx, setOverflowPx] = useState(0);
+  const syncProgressRef = useRef(syncProgress);
+  const wakeGlideRef = useRef<(() => void) | null>(null);
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -92,10 +94,15 @@ export function GlidingLine({
   const running = clock?.running ?? false;
   const isLive = isGliding && words !== undefined && words.length > 0;
 
-  // Live: draw the glide from the interpolated position on every frame,
-  // writing the DOM directly so React doesn't re-render per frame. Each
-  // snapshot changes `syncProgress` and restarts the loop, which picks up a
-  // seek; the loop stops early once the glide has finished.
+  // Reconcile snapshots without tearing down the live loop or clearing its
+  // styles. Wake a completed/paused glide so a seek can move it backwards.
+  useLayoutEffect(() => {
+    syncProgressRef.current = syncProgress;
+    wakeGlideRef.current?.();
+  });
+
+  // Live: draw from the interpolated clock, retaining the last DOM values
+  // between snapshots. Rebuild only when the line, layout or visibility changes.
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const content = contentRef.current;
@@ -107,8 +114,9 @@ export function GlidingLine({
     let lastFadeStart = Number.NaN;
     let lastFadeEnd = Number.NaN;
     const draw = () => {
+      raf = 0;
       const pos = interpolatePosition(baselineRef.current, performance.now(), isPlaying);
-      const reveal = glideReveal(wordSpanProgress(words, pos) ?? syncProgress);
+      const reveal = glideReveal(wordSpanProgress(words, pos) ?? syncProgressRef.current);
       const shift = overflowPx * reveal;
       if (Math.abs(shift - lastShift) >= 0.05) {
         lastShift = shift;
@@ -126,14 +134,18 @@ export function GlidingLine({
       }
       if (isPlaying && running && reveal < 1) raf = requestAnimationFrame(draw);
     };
+    wakeGlideRef.current = () => {
+      if (!raf) draw();
+    };
     draw();
     return () => {
+      wakeGlideRef.current = null;
       cancelAnimationFrame(raf);
       content.style.removeProperty('transform');
       viewport.style.removeProperty('--glide-live-start');
       viewport.style.removeProperty('--glide-live-end');
     };
-  }, [contentKey, isLive, overflowPx, words, baselineRef, isPlaying, running, syncProgress]);
+  }, [contentKey, isLive, overflowPx, words, baselineRef, isPlaying, running]);
 
   const shiftPx = overflowPx * glideReveal(syncProgress);
   const style = isGliding && !isLive

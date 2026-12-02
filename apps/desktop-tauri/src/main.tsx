@@ -3,10 +3,6 @@ import { createRoot } from 'react-dom/client'
 import { installNativeFeel } from '@/utils/native-feel'
 import { applySurfaceVisible } from '@/utils/playback-sync'
 import './index.css'
-import App from './views/app'
-import Marquee from './views/marquee'
-import Karaoke from './views/karaoke'
-import Settings from './views/settings'
 
 const path = globalThis.location.pathname;
 
@@ -21,28 +17,26 @@ if (path === '/marquee') {
 
 if (surface !== 'settings') applySurfaceVisible(false);
 
-let view = <App />;
-if (surface === 'marquee') {
-  view = <Marquee />;
-} else if (surface === 'karaoke') {
-  view = <Karaoke />;
-} else if (surface === 'settings') {
-  view = <Settings />;
-}
+// Each WebView only needs its own view. Avoid evaluating the main-window
+// editor, settings and overlay modules (and their CSS) in every window.
+const loadView = surface === 'marquee' ? () => import('./views/marquee')
+  : surface === 'karaoke' ? () => import('./views/karaoke')
+  : surface === 'settings' ? () => import('./views/settings')
+  : () => import('./views/app');
 
 installNativeFeel();
 
-function mount() {
+async function mount() {
+  const { default: View } = await loadView();
   createRoot(document.getElementById('root')!).render(
-    <StrictMode>{view}</StrictMode>,
+    <StrictMode><View /></StrictMode>,
   );
 }
 
 // The IPC mock only serves `pnpm dev` previews in a plain browser. Loading it
 // dynamically keeps it out of the production bundle every window parses.
 const isTauri = '__TAURI_INTERNALS__' in globalThis;
-if (import.meta.env.DEV && !isTauri) {
-  import('@/utils/browser-mock').then(mount, mount);
-} else {
-  mount();
-}
+const ready = import.meta.env.DEV && !isTauri
+  ? import('@/utils/browser-mock').then(() => undefined, () => undefined)
+  : Promise.resolve();
+void ready.then(mount).catch((error: unknown) => console.error('Failed to mount Lyra surface', error));

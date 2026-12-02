@@ -11,6 +11,8 @@ import { useSidebarGlass } from './hooks/use-sidebar-glass';
 import { useTouchBarSupport } from './hooks/use-touch-bar-support';
 import { useWindowFocused } from './hooks/use-window-focused';
 import { SETTINGS_SECTION_LABELS } from './settings-sections';
+// The live Marquee settings preview uses the real panel's styles.
+import '../marquee/marquee.css';
 import './settings.css';
 
 // Windows and Linux windows have no native title bar, so they draw their own

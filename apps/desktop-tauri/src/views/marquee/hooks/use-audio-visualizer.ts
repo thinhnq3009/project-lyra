@@ -14,6 +14,8 @@ function hashString(value: string) {
 /** Bar height at full level, in px (`.audio-bars .bar` in marquee.css). */
 const METER_MAX_PX = 18;
 const METER_REST_PX = 3;
+// The decorative 18px meter does not need display-refresh-rate updates.
+const METER_FRAME_MS = 1000 / 30;
 /** Bars are drawn at full height and scaled down to their level. */
 export const METER_REST_SCALE = METER_REST_PX / METER_MAX_PX;
 
@@ -37,12 +39,15 @@ export function musicAwareLevel(
   seed: number,
   words: LyricWord[],
 ) {
+  return levelWithAccent(barIndex, posMs, seed, wordAccent(posMs, words));
+}
+
+function levelWithAccent(barIndex: number, posMs: number, seed: number, lyricAccent: number) {
   const baseFreq = 0.005 + (seed % 4) * 0.0008;
   const slowSwell = Math.sin(posMs * (baseFreq * 0.5) + barIndex * 0.8 + seed * 0.05);
   const midDancer = Math.sin(posMs * baseFreq - barIndex * 1.4 + seed * 0.15);
   const fastFlutter = Math.sin(posMs * (baseFreq * 2.4) + barIndex * 2.2);
   const organicWave = (slowSwell * 0.35 + midDancer * 0.45 + fastFlutter * 0.2 + 1) / 2;
-  const lyricAccent = wordAccent(posMs, words);
   const lyricBoost = lyricAccent * 0.35;
   const level = organicWave * (0.65 + lyricBoost) + lyricBoost;
   return clamp01(0.1 + level * 0.9);
@@ -109,14 +114,18 @@ export function useAudioVisualizer({
     let rafId = 0;
     const lastHeight: number[] = [];
     const lastOpacity: number[] = [];
-    const tick = () => {
-      if (!baselineRef.current) return;
-      const pos = interpolatePosition(baselineRef.current, performance.now(), true);
-      const words = wordsRef.current;
+    let lastFrameAt = -Infinity;
+    const tick = (now: number) => {
+      rafId = requestAnimationFrame(tick);
+      // Allow a small margin for frame timestamp rounding at 60 Hz.
+      if (now - lastFrameAt < METER_FRAME_MS - 1) return;
+      lastFrameAt = now;
+      const pos = interpolatePosition(baselineRef.current, now, true);
+      const accent = wordAccent(pos, wordsRef.current);
       for (let i = 0; i < bars.length; i++) {
         const bar = bars[i];
         if (!bar) continue;
-        const level = musicAwareLevel(i, pos, seed, words);
+        const level = levelWithAccent(i, pos, seed, accent);
         // Quantize to half-pixel / 1% steps so frames with no visible change
         // skip the style write and the repaint behind it.
         const height = Math.round((METER_REST_PX + Math.pow(level, 1.1) * (METER_MAX_PX - METER_REST_PX)) * 2) / 2;
@@ -130,7 +139,6 @@ export function useAudioVisualizer({
           bar.style.setProperty('--meter-opacity', String(opacity));
         }
       }
-      rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);

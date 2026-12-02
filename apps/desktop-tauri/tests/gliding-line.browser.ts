@@ -13,10 +13,10 @@ export async function checkGlidingLine() {
   const baselineRef = { current: { ms: 4000, at: now, targetMs: 4000, targetAt: now, blendDur: 1 } };
   const words = [{ text: 'line', start_ms: 0, end_ms: 10000 }];
   const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
-  const render = (text: string, key: string, playing = false, running = true) => root.render(
+  const render = (text: string, key: string, playing = false, running = true, progress = 0.4) => root.render(
     createElement(GlidingLine, {
       className: 'test-glide', contentClassName: 'test-glide-content', contentKey: key,
-      syncProgress: 0.4, clock: { words, baselineRef, isPlaying: playing, running },
+      syncProgress: progress, clock: { words, baselineRef, isPlaying: playing, running },
       children: createElement('span', { style: { whiteSpace: 'nowrap', fontSize: '20px' } }, text),
     }),
   );
@@ -31,6 +31,18 @@ export async function checkGlidingLine() {
     await settle();
     const initial = transform();
     const results = [check(initial.startsWith('translateX(-'), 'First draw moves an overflowing line')];
+    const content = host.querySelector<HTMLElement>('.test-glide-content')!;
+    let styleWrites = 0;
+    const observer = new MutationObserver((records) => { styleWrites += records.length; });
+    observer.observe(content, { attributes: true, attributeFilter: ['style'] });
+    try {
+      render(longLine, 'long', false, true, 0.5);
+      await settle();
+      results.push(check(transform() === initial && styleWrites === 0,
+        'Unchanged word clock does not clear or rewrite the glide on a snapshot'));
+    } finally {
+      observer.disconnect();
+    }
     render('Short', 'short');
     await settle();
     results.push(check(transform() === '', 'Short replacement clears the old transform'));
@@ -44,8 +56,12 @@ export async function checkGlidingLine() {
     const hidden = transform();
     await settle();
     results.push(check(transform() === hidden, 'Hidden surface stops animation work'));
+    baselineRef.current = { ms: 10000, at: now, targetMs: 10000, targetAt: now, blendDur: 1 };
+    render(longLine, 'seek', false, true, 1);
+    await settle();
+    results.push(check(transform().startsWith('translateX(-'), 'Completed glide stays at its end'));
     baselineRef.current = { ms: 0, at: now, targetMs: 0, targetAt: now, blendDur: 1 };
-    render(longLine, 'seek', false);
+    render(longLine, 'seek', false, true, 0);
     await settle();
     results.push(check(transform() === 'translateX(0px)', 'Paused backward seek resets the glide'));
     return results;
