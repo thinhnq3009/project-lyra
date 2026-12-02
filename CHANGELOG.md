@@ -10,6 +10,15 @@ offered it as an update.
 
 ## [Unreleased]
 
+### Changed
+
+- Each window loads only the interface it needs, reducing unnecessary startup work.
+- The Marquee's decorative meter updates at up to 30 frames per second while lyric timing remains unchanged.
+
+### Fixed
+
+- Long karaoke and Marquee lines no longer reset their scroll styles on every playback snapshot, keeping horizontal motion steadier.
+
 ## [0.3.0-rc.1] - 2026-11-26
 
 The final preview of 0.3.0 adds tap-to-sync lyric editing, Marquee edge docking
