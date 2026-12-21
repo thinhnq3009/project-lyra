@@ -52,6 +52,10 @@ pub struct AppState {
     /// thread.
     pub presence: DiscordPresence,
     pub ui: UiStateStore,
+    pending_chooser: Mutex<Option<String>>,
+    editor_open: std::sync::atomic::AtomicBool,
+    #[cfg(target_os = "linux")]
+    focus_on_ready: std::sync::atomic::AtomicBool,
     /// Transient, non-persisted visibility. Windows start hidden in
     /// tauri.conf.json, and auto-hide can hide a surface without changing the
     /// user's persisted "show this surface" preference.
@@ -365,6 +369,10 @@ fn migrate_app_support_dir() {
 /// - **Karaoke**: positioned at the configured screen-edge (top or bottom) of
 ///   the target monitor, respecting `karaoke_offset_px`.
 pub(crate) fn apply_preferred_monitor_positioning(app: &tauri::AppHandle, ui: &UiState) {
+    position_windows(app, ui, None);
+}
+
+fn position_windows(app: &tauri::AppHandle, ui: &UiState, only: Option<&str>) {
     // We need a window handle to query the system monitor list.
     let Some(ref_win) = app
         .get_webview_window("main")
@@ -413,10 +421,15 @@ pub(crate) fn apply_preferred_monitor_positioning(app: &tauri::AppHandle, ui: &U
     let mon_w = monitor.size().width as i32;
     let mon_h = monitor.size().height as i32;
 
-    marquee_size::place_marquee(app, Some(monitor.clone()));
+    if only.is_none() {
+        marquee_size::place_marquee(app, Some(monitor.clone()));
+    }
 
     // Main window: centred on the target monitor.
-    if let Some(main_win) = app.get_webview_window("main") {
+    if let Some(main_win) = app
+        .get_webview_window("main")
+        .filter(|_| only.is_none_or(|label| label == "main"))
+    {
         if let Ok(size) = main_win.outer_size() {
             let wx = mon_x + (mon_w - size.width as i32) / 2;
             let wy = mon_y + (mon_h - size.height as i32) / 2;
@@ -427,7 +440,10 @@ pub(crate) fn apply_preferred_monitor_positioning(app: &tauri::AppHandle, ui: &U
     }
 
     // Karaoke: anchored to the top or bottom edge of the target monitor.
-    if let Some(karaoke_win) = app.get_webview_window("karaoke") {
+    if let Some(karaoke_win) = app
+        .get_webview_window("karaoke")
+        .filter(|_| only.is_none_or(|label| label == "karaoke"))
+    {
         if let Ok(size) = karaoke_win.outer_size() {
             let scale_factor = monitor.scale_factor().max(0.5);
             let offset = (f64::from(ui.karaoke_offset_px) * scale_factor).round() as i32;
@@ -1038,12 +1054,24 @@ pub fn run() {
         players: Arc::clone(&players),
         presence,
         ui,
+        pending_chooser: Mutex::default(),
+        editor_open: Default::default(),
+        #[cfg(target_os = "linux")]
+        focus_on_ready: Default::default(),
         surface_visibility: RuntimeSurfaceVisibility::new_all_hidden(),
         poll: PollTrigger::default(),
         marquee_fit: marquee_size::MarqueeFit::default(),
     };
 
     let context = tauri::generate_context!();
+    #[cfg(target_os = "linux")]
+    let context = {
+        let mut context = context;
+        for window in &mut context.config_mut().app.windows {
+            window.create = linux::create_at_launch(&window.label, &initial);
+        }
+        context
+    };
     let updates = updater::Updates::new(context.config());
 
     let builder = tauri::Builder::default();
@@ -1145,6 +1173,11 @@ pub fn run() {
             // mounted, at which point the backend applies the persisted
             // visibility. This prevents the empty-window flash that occurs
             // when the native frame becomes visible before React renders.
+
+            #[cfg(target_os = "linux")]
+            for window in app.webview_windows().values() {
+                linux::trim_page_cache(window);
+            }
 
             #[cfg(target_os = "linux")]
             if let Some(container) = app
@@ -1274,6 +1307,8 @@ pub fn run() {
             commands::set_marquee_click_through,
             commands::open_main_window,
             commands::open_choose_lyrics,
+            commands::take_pending_chooser,
+            commands::set_editor_open,
             commands::marquee_pointer_inside,
             commands::set_settings_sidebar_glass,
             commands::get_touch_bar_support,
@@ -1398,6 +1433,8 @@ pub fn run() {
                 } else if label == "settings" {
                     api.prevent_close();
                     let _ = window.hide();
+                    #[cfg(target_os = "linux")]
+                    linux::release_later(window.app_handle(), "settings");
                 }
             }
         })

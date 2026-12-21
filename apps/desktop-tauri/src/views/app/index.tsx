@@ -44,6 +44,8 @@ import {
   setLyricOffset,
   setPinnedApp,
   setTrackOverride,
+  takePendingChooser,
+  setEditorOpen,
 } from '@/utils/tauri-commands';
 import type { BrowserLyrics } from '@/types/tauri-contracts';
 import { TRANSPARENT_FALLBACK_ART } from '@/utils/artwork';
@@ -117,6 +119,11 @@ function App() {
   // The track the lyrics chooser was opened for; it closes when that track
   // stops playing, unless the user has unsaved timing work in LyricMaker.
   const [maker, setMaker] = useState<{ track: TrackRef; plain: string; saved: boolean } | null>(null);
+  // Keep drafts and timing edits alive when the main window is closed.
+  const editingLyrics = maker !== null;
+  useEffect(() => {
+    if (hostOs === 'linux') void setEditorOpen(editingLyrics).catch(noop);
+  }, [editingLyrics]);
   const [makerDirty, setMakerDirty] = useState(false);
   const [chooserUri, setChooserUri] = useState<string | null>(null);
   const [pendingChooserUri, setPendingChooserUri] = useState<string | null>(null);
@@ -287,9 +294,8 @@ function App() {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
-    void listen<string>('open-choose-lyrics', (event) => {
-      const target = event.payload;
-      if (!target) return;
+    const requestChooser = (target: string | null) => {
+      if (!target || cancelled) return;
       returnToCurrent();
       setPendingChooserUri(target);
       if (pendingChooserTimerRef.current !== null) {
@@ -299,9 +305,11 @@ function App() {
         pendingChooserTimerRef.current = null;
         setPendingChooserUri((current) => (current === target ? null : current));
       }, 3000);
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
+    };
+    void listen<string>('open-choose-lyrics', (event) => requestChooser(event.payload)).then((fn) => {
+      if (cancelled) return fn();
+      unlisten = fn;
+      if (hostOs === 'linux') void takePendingChooser().then(requestChooser).catch(noop);
     });
     return () => {
       cancelled = true;

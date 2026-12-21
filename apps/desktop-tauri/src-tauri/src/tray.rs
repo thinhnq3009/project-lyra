@@ -330,6 +330,8 @@ fn open_lyra_inner(app: &AppHandle, from_marquee: bool) {
     let new_state = state.ui.mutate(|s| s.floating_visible = true);
     state.surface_visibility.set_visible("main", true);
 
+    #[cfg(target_os = "linux")]
+    crate::linux::ensure_window(app, "main");
     if let Some(win) = main_win.as_ref() {
         let _ = win.set_visible_on_all_workspaces(new_state.floating_show_on_fullscreen);
         let animate_native = was_hidden && !battery_saver && !macos::reduce_motion();
@@ -411,6 +413,10 @@ pub fn apply_window_visibility(app: &AppHandle, label: &str, state: &UiState) {
         app_state.surface_visibility.set_visible(label, visible);
     }
 
+    #[cfg(target_os = "linux")]
+    if visible && crate::linux::ensure_window(app, label) {
+        return;
+    }
     if macos::apply_overlay_visibility(app, label, visible, on_fullscreen) {
         return;
     }
@@ -428,6 +434,8 @@ pub fn apply_window_visibility(app: &AppHandle, label: &str, state: &UiState) {
             }
         } else {
             let _ = window.hide();
+            #[cfg(target_os = "linux")]
+            crate::linux::release_later(app, label);
             if label == "main" {
                 macos::reset_main_window_reveal(&window);
             }
@@ -449,6 +457,8 @@ pub(crate) fn sync_dock_visibility(app: &AppHandle, state: &UiState, defer: bool
 }
 
 pub fn open_settings(app: &AppHandle) {
+    #[cfg(target_os = "linux")]
+    crate::linux::ensure_window(app, "settings");
     if let Some(window) = app.get_webview_window("settings") {
         let _ = window.show();
         let _ = window.unminimize();

@@ -12,6 +12,7 @@ offered it as an update.
 
 ### Changed
 
+- On Linux, opening only the dynamic panel uses less memory. Closed windows release their resources after a short delay, except while the lyrics editor is open.
 - The dynamic panel updates its decorative bars at about 30 fps and stops updating the progress ring when artwork is hidden.
 - The main lyrics window does less work when following and scrolling through long songs.
 

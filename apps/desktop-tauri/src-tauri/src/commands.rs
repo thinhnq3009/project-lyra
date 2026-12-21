@@ -202,6 +202,16 @@ pub fn open_choose_lyrics(state: State<'_, AppState>, app: AppHandle) {
         let mut rt = lock_runtime(&state);
         rt.tick().playback.track.map(|track| track.uri)
     };
+    // A cold main window has no event listener until after React mounts.
+    #[cfg(target_os = "linux")]
+    if app.get_webview_window("main").is_none() {
+        *state
+            .pending_chooser
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = track_key;
+        tray::open_lyra_from_marquee(&app);
+        return;
+    }
     tray::open_lyra_from_marquee(&app);
     if let Some(track_key) = track_key {
         let _ = app.emit_to(
@@ -210,6 +220,22 @@ pub fn open_choose_lyrics(state: State<'_, AppState>, app: AppHandle) {
             track_key,
         );
     }
+}
+
+#[tauri::command]
+pub fn set_editor_open(state: State<'_, AppState>, open: bool) {
+    state
+        .editor_open
+        .store(open, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub fn take_pending_chooser(state: State<'_, AppState>) -> Option<String> {
+    state
+        .pending_chooser
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
 }
 
 /// Record that the first-run explanation was acknowledged, then poll the
@@ -993,6 +1019,17 @@ pub fn window_ready(label: String, state: State<'_, AppState>, app: AppHandle) {
         _ => false,
     };
     tray::apply_window_visibility(&app, &label, &ui);
+    #[cfg(target_os = "linux")]
+    if label == "main"
+        && state
+            .focus_on_ready
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+        && configured_visible
+    {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = main.set_focus();
+        }
+    }
 
     // Karaoke is a display-only overlay — always click-through.
     // Marquee is click-through only when the user turned that on.

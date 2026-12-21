@@ -71,6 +71,14 @@ export function openMainWindow(): Promise<void> {
   return invoke('open_main_window');
 }
 
+export function setEditorOpen(open: boolean): Promise<void> {
+  return invoke('set_editor_open', { open });
+}
+
+export function takePendingChooser(): Promise<string | null> {
+  return invoke('take_pending_chooser');
+}
+
 export function openChooseLyrics(): Promise<void> {
   return invoke('open_choose_lyrics');
 }
