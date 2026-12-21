@@ -10,6 +10,11 @@ offered it as an update.
 
 ## [Unreleased]
 
+### Changed
+
+- The dynamic panel updates its decorative bars at about 30 fps and stops updating the progress ring when artwork is hidden.
+- The main lyrics window does less work when following and scrolling through long songs.
+
 ## [0.3.0-rc.1] - 2026-11-26
 
 The final preview of 0.3.0 adds tap-to-sync lyric editing, Marquee edge docking

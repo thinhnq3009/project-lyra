@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type RefObject } from 'react';
+import { memo, useMemo, useEffect, useRef, useState, type RefObject } from 'react';
 import type { LyricWord } from '@/types/tauri-contracts';
 import type { ScreenEdgeMotion } from '../types';
 
@@ -142,13 +142,13 @@ export const LyricLine = memo(function LyricLine({
 
   const defaultText = text || (isLastEmpty ? '' : '♪');
   const timedWords = words && words.length > 0 ? words : null;
-  const lineWords = timedWords ?? splitLyricText(defaultText).map((token) => ({
-    start_ms: 0,
-    end_ms: 0,
-    text: token,
-  }));
-  const lineContent = (
-    lineWords.map((w, wi) => (
+  const lineContent = useMemo(() => {
+    const lineWords = timedWords ?? splitLyricText(defaultText).map((token) => ({
+      start_ms: 0,
+      end_ms: 0,
+      text: token,
+    }));
+    return lineWords.map((w, wi) => (
       <span
         key={`word-${wi}-${w.text}`}
         ref={timedWords
@@ -160,8 +160,8 @@ export const LyricLine = memo(function LyricLine({
           : undefined}
         className="lyric-word upcoming"
       >{w.text}</span>
-    ))
-  );
+    ));
+  }, [defaultText, timedWords, wordRefs]);
 
   return (
     <button

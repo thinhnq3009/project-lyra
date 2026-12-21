@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { GlidingLine, type GlideClock } from '@/components/gliding-line';
 import { VocalCountdown } from '@/components/vocal-countdown';
 import {
@@ -186,7 +186,10 @@ export default function Karaoke() {
     lyricsStatus,
   });
 
-  const activeContentKey = getActiveContentKey(activeLineWords, activeLine);
+  const activeContentKey = useMemo(
+    () => getActiveContentKey(activeLineWords, activeLine),
+    [activeLineWords, activeLine],
+  );
   const currentLineFallback = getCurrentLineFallback(activeLine, nextLine);
   const showingLyricLine = karaokeState === 'ready' && vocalCue === null;
   const currentActiveText = showingLyricLine ? currentLineFallback : '';
@@ -225,7 +228,10 @@ export default function Karaoke() {
     return () => globalThis.clearTimeout(timer);
   }, [lineSwap.outgoingKey, lineSwap.outgoingText]);
 
-  const lineContent = renderLyricContent(activeLineWords, wordRefs, currentLineFallback);
+  const lineContent = useMemo(
+    () => renderLyricContent(activeLineWords, wordRefs, currentLineFallback),
+    [activeLineWords, wordRefs, currentLineFallback],
+  );
   const panelContent = renderKaraokeContent({
     karaokeState,
     vocalCue,

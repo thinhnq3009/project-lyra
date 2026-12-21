@@ -630,7 +630,7 @@ html, body {
 
 .audio-bars.is-playing .bar {
   filter: saturate(1.2);
-  transition: none; /* Disable transitions when active to let 60fps JS update smoothly without jank */
+  transition: none;
 }
 
 .audio-bars.is-paused .bar {

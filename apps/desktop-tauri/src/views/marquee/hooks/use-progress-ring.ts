@@ -4,6 +4,7 @@ import { interpolatePosition, type PositionBaseline } from '@/utils/playback-syn
 export function useProgressRing({
   isPlaying,
   durationMs,
+  showCover,
   pageVisible,
   surfaceVisible,
   progressTargetRef,
@@ -11,15 +12,20 @@ export function useProgressRing({
 }: {
   isPlaying: boolean;
   durationMs: number;
+  showCover: boolean;
   pageVisible: boolean;
   surfaceVisible: boolean;
   /** Element whose `--track-progress` the cover ring inherits. */
-  progressTargetRef: React.RefObject<HTMLElement | null>;
+  progressTargetRef: React.RefObject<SVGSVGElement | null>;
   baselineRef: React.RefObject<PositionBaseline>;
 }) {
   useEffect(() => {
     const ring = progressTargetRef.current;
-    if (!ring || durationMs <= 0) return;
+    if (!showCover || !ring || !pageVisible || !surfaceVisible) return;
+    if (durationMs <= 0) {
+      ring.style.removeProperty('--track-progress');
+      return;
+    }
 
     // The ring is ~130 px long, so 0.1% steps stay sub-pixel. Stepping on a
     // timer sized to that resolution (100–250 ms) instead of every display
@@ -35,10 +41,10 @@ export function useProgressRing({
     };
 
     write();
-    if (!isPlaying || !pageVisible || !surfaceVisible) return;
+    if (!isPlaying) return;
 
     const stepMs = Math.min(250, Math.max(100, durationMs / 1000));
     const timer = globalThis.setInterval(write, stepMs);
     return () => globalThis.clearInterval(timer);
-  }, [isPlaying, durationMs, pageVisible, surfaceVisible, progressTargetRef, baselineRef]);
+  }, [showCover, isPlaying, durationMs, pageVisible, surfaceVisible, progressTargetRef, baselineRef]);
 }

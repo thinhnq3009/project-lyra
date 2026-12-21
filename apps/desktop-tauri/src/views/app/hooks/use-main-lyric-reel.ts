@@ -1,13 +1,14 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type Dispatch,
   type RefObject,
   type SetStateAction,
 } from 'react';
-import type { PaintRange, ScreenEdgeMotion, ScreenEdgeMotionMap } from '../types';
+import type { LineRef, PaintRange, ScreenEdgeMotion, ScreenEdgeMotionMap } from '../types';
 
 const EDGE_MOTION_MS = 640;
 const REEL_TRANSITION_MS = 620;
@@ -18,9 +19,23 @@ const BROWSE_IDLE_MS = 4000;
 const WHEEL_LINE_PX = 32;
 
 type LineMetric = {
+  index: number;
   top: number;
   height: number;
 };
+
+// Rows are stacked in document order. Keep boundary-touching rows for paint.
+function firstRowAt(metrics: readonly LineMetric[], offset: number, minY: number) {
+  let low = 0;
+  let high = metrics.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    const row = metrics[mid]!;
+    if (offset + row.top + row.height < minY) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
 
 type ReelViewportMetric = {
   paneHeight: number;
@@ -34,7 +49,7 @@ function clampMotionDelay(ms: number) {
 export function useMainLyricReel({
   activeLine,
   karaokeMode,
-  lyricsCount,
+  lyrics,
   lyricsPaneRef,
   lyricsContainerRef,
   lyricsRef,
@@ -44,7 +59,7 @@ export function useMainLyricReel({
 }: {
   activeLine: number | null;
   karaokeMode: boolean;
-  lyricsCount: number;
+  lyrics: readonly LineRef[] | null;
   lyricsPaneRef: RefObject<HTMLElement | null>;
   lyricsContainerRef: RefObject<HTMLDivElement | null>;
   lyricsRef: RefObject<(HTMLButtonElement | null)[]>;
@@ -52,6 +67,7 @@ export function useMainLyricReel({
   setScreenEdgeMotion: Dispatch<SetStateAction<ScreenEdgeMotionMap>>;
   trackUri: string;
 }) {
+  const lyricsCount = lyrics?.length ?? 0;
   const [paintRange, setPaintRange] = useState<PaintRange | null>(null);
   const [isBrowsing, setIsBrowsing] = useState(false);
   /** Reel translate while the user scrolls freely; null when following. */
@@ -61,7 +77,7 @@ export function useMainLyricReel({
   const prevLineRef = useRef<number | null>(null);
   const prevTargetRef = useRef<number | null>(null);
   const targetCacheRef = useRef<number[]>([]);
-  const lineMetricsCacheRef = useRef<(LineMetric | null)[]>([]);
+  const lineMetricsCacheRef = useRef<LineMetric[]>([]);
   const viewportMetricRef = useRef<ReelViewportMetric | null>(null);
   const edgeTimersRef = useRef<Record<number, number[]>>({});
 
@@ -122,9 +138,10 @@ export function useMainLyricReel({
     let start = -1;
     let end = -1;
 
-    for (let index = 0; index < lyricsCount; index++) {
-      const metric = lineMetrics[index];
-      if (!metric) continue;
+    const first = firstRowAt(lineMetrics, containerTop + target, minY);
+    for (let i = first; i < lineMetrics.length; i++) {
+      const metric = lineMetrics[i]!;
+      const index = metric.index;
 
       const lineTop = containerTop + target + metric.top;
       const lineBottom = lineTop + metric.height;
@@ -133,7 +150,7 @@ export function useMainLyricReel({
       if (inRange) {
         if (start === -1) start = index;
         end = index;
-      } else if (start !== -1 && lineTop > maxY) {
+      } else if (lineTop > maxY) {
         break;
       }
     }
@@ -163,16 +180,17 @@ export function useMainLyricReel({
     let leavingIndex: number | null = null;
     let leavingDelay = Number.POSITIVE_INFINITY;
 
-    for (let index = 0; index < lyricsCount; index++) {
-      const metric = lineMetrics[index];
-      if (!metric) continue;
+    const first = firstRowAt(lineMetrics, containerTop + fromTarget, 0);
+    for (let i = first; i < lineMetrics.length; i++) {
+      const metric = lineMetrics[i]!;
+      const index = metric.index;
 
       const beforeTop = containerTop + fromTarget + metric.top;
       const beforeBottom = beforeTop + metric.height;
       const afterTop = containerTop + toTarget + metric.top;
       const wasVisible = beforeBottom > 0 && beforeTop < paneHeight;
 
-      if (!wasVisible && beforeTop >= paneHeight && afterTop > 0) {
+      if (beforeTop >= paneHeight) {
         break;
       }
 
@@ -194,7 +212,8 @@ export function useMainLyricReel({
     }
   }, [lyricsCount, triggerEdgeMotion]);
 
-  const measureReel = useCallback(() => {
+  // Read current playback state without resubscribing every row on each line change.
+  const measureReel = useEffectEvent(() => {
     const pane = lyricsPaneRef.current;
     const container = lyricsContainerRef.current;
     if (!pane || !container || lyricsCount === 0) {
@@ -210,17 +229,16 @@ export function useMainLyricReel({
     const paneCenter = paneHeight / 2;
     const containerTop = container.offsetTop;
     const targets = new Array<number>(lyricsCount);
-    const lineMetrics = new Array<LineMetric | null>(lyricsCount);
+    const lineMetrics: LineMetric[] = [];
 
     for (let index = 0; index < lyricsCount; index++) {
       const el = lyricsRef.current[index];
       if (el) {
         const top = el.offsetTop;
         const height = el.offsetHeight;
-        lineMetrics[index] = { top, height };
+        lineMetrics.push({ index, top, height });
         targets[index] = paneCenter - containerTop - top - height / 2;
       } else {
-        lineMetrics[index] = null;
         targets[index] = Number.NaN;
       }
     }
@@ -240,16 +258,7 @@ export function useMainLyricReel({
       prevTargetRef.current = nextTarget;
     }
     publishPaintRange(browseTarget ?? nextTarget);
-  }, [
-    activeLine,
-    clearEdgeMotion,
-    karaokeMode,
-    lyricsCount,
-    lyricsContainerRef,
-    lyricsPaneRef,
-    lyricsRef,
-    publishPaintRange,
-  ]);
+  });
 
   useEffect(() => {
     const pane = lyricsPaneRef.current;
@@ -262,19 +271,20 @@ export function useMainLyricReel({
       return;
     }
 
-    let raf = requestAnimationFrame(measureReel);
+    const measure = () => measureReel();
+    let raf = requestAnimationFrame(measure);
 
     if (typeof ResizeObserver === 'undefined') {
-      globalThis.addEventListener('resize', measureReel);
+      globalThis.addEventListener('resize', measure);
       return () => {
         cancelAnimationFrame(raf);
-        globalThis.removeEventListener('resize', measureReel);
+        globalThis.removeEventListener('resize', measure);
       };
     }
 
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(measureReel);
+      raf = requestAnimationFrame(measure);
     });
 
     observer.observe(pane);
@@ -293,7 +303,8 @@ export function useMainLyricReel({
     lyricsContainerRef,
     lyricsPaneRef,
     lyricsRef,
-    measureReel,
+    lyrics,
+    karaokeMode,
     trackUri,
   ]);
 

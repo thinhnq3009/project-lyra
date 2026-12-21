@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { GlidingLine, type GlideClock } from '@/components/gliding-line';
 import { VocalCountdown } from '@/components/vocal-countdown';
 import type { DockImpulse, LyricLineSlim, LyricWord, MarqueeDock, VocalCue } from '@/types/tauri-contracts';
@@ -211,6 +211,7 @@ export default function Marquee() {
     wordRefs,
   } = useMarqueePlayback({ ensureWindowReady: ensureMarqueeWindowReady });
 
+  const ringRef = useRef<SVGSVGElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const panelContentRef = useRef<HTMLDivElement | null>(null);
   const sheenRef = useRef<HTMLDivElement | null>(null);
@@ -275,25 +276,13 @@ export default function Marquee() {
     setSurfaceVisible,
   });
 
-  // The meter is decorative; battery saver keeps it at rest.
-  useAudioVisualizer({
-    isPlaying: isPlaying && !batterySaver,
-    pageVisible,
-    surfaceVisible,
-    trackKey,
-    trackTitle,
-    trackArtist,
-    activeLineWords,
-    visualizerRefs,
-    baselineRef,
-  });
-
   useProgressRing({
     isPlaying,
     durationMs,
     pageVisible,
     surfaceVisible,
-    progressTargetRef: panelRef,
+    progressTargetRef: ringRef,
+    showCover,
     baselineRef,
   });
 
@@ -495,11 +484,30 @@ export default function Marquee() {
     lyricsStatus,
   });
   const barsActive = (panelState === 'ready' || showTrackIntro) && isPlaying;
+  const [meterFocused, setMeterFocused] = useState(false);
+  // The meter is decorative; battery saver keeps it at rest.
+  useAudioVisualizer({
+    isPlaying: barsActive && !batterySaver && !(canToggle && (hovered || transportPressed || meterFocused)),
+    pageVisible,
+    surfaceVisible,
+    trackKey,
+    trackTitle,
+    trackArtist,
+    activeLineWords,
+    visualizerRefs,
+    baselineRef,
+  });
 
-  const activeContentKey = getActiveContentKey(activeLineWords, activeLine);
+  const activeContentKey = useMemo(
+    () => getActiveContentKey(activeLineWords, activeLine),
+    [activeLineWords, activeLine],
+  );
   const isCompactLayout = marqueeLines <= 1;
   const currentLineFallback = getCurrentLineFallback(activeLine, nextLine);
-  const lineContent = renderLyricContent(activeLineWords, wordRefs, currentLineFallback);
+  const lineContent = useMemo(
+    () => renderLyricContent(activeLineWords, wordRefs, currentLineFallback),
+    [activeLineWords, wordRefs, currentLineFallback],
+  );
   const panelContent = renderPanelContent({
     panelState,
     vocalCue,
@@ -610,7 +618,7 @@ export default function Marquee() {
               />
             </div>
             {hasTrack && durationMs > 0 && (
-              <svg className="progress-ring-svg" viewBox="0 0 44 44">
+              <svg ref={ringRef} className="progress-ring-svg" viewBox="0 0 44 44">
                 {coverCircle ? (
                   <>
                     <circle className="progress-ring-bg" cx="22" cy="22" r="20" />
@@ -664,6 +672,8 @@ export default function Marquee() {
           aria-label={canToggle ? (isPlaying ? 'Pause' : 'Play') : undefined}
           data-marquee-action={canToggle ? 'toggle' : undefined}
           data-pressed={transportPressed || undefined}
+          onFocus={(event) => setMeterFocused(event.currentTarget.matches(':focus-visible'))}
+          onBlur={() => setMeterFocused(false)}
           onKeyDown={canToggle ? (e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();

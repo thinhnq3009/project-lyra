@@ -234,7 +234,7 @@ function App() {
   const { paintRange, isBrowsing, returnToCurrent, scrollToLine } = useMainLyricReel({
     activeLine,
     karaokeMode,
-    lyricsCount: chooserOpen ? 0 : lyrics.length,
+    lyrics: chooserOpen ? null : lyrics,
     lyricsPaneRef,
     lyricsContainerRef,
     lyricsRef,
@@ -401,7 +401,7 @@ function App() {
   // While nothing is followed, check whether macOS refused Automation access
   // so the empty state can say why and where to allow it.
   useEffect(() => {
-    if (!isMac || !onboarded || hasTrack) return;
+    if (!isMac || !onboarded || hasTrack || !surfaceVisible || !pageVisible) return;
     let cancelled = false;
     const check = () => {
       getAutomationDenied()
@@ -416,7 +416,7 @@ function App() {
       cancelled = true;
       globalThis.clearInterval(timer);
     };
-  }, [hasTrack, onboarded]);
+  }, [hasTrack, onboarded, pageVisible, surfaceVisible]);
 
   const finishOnboarding = useCallback(() => {
     setOnboarded(true);
